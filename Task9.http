@@ -1,6 +1,19 @@
-@Task9_HostAddress = http://localhost:5082
+@baseUrl = http://localhost:5082
 
-GET {{Task9_HostAddress}}/weatherforecast/
-Accept: application/json
+### 1. Запрос на отправку OTP
+POST {{baseUrl}}/auth/send-otp?email=hello@example.com
 
-###
+### 2. Запрос на проверку OTP
+# @name verify
+POST {{baseUrl}}/auth/verify-otp?email=hello@example.com&code=164193
+
+> {% client.global.set("token", verify.response.body.token) %}
+### 3. Проверка, что токен работает (создаем пост)
+POST {{baseUrl}}/posts
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "Ура, OTP работает!",
+  "content": "Этот пост создан после входа через почту"
+}

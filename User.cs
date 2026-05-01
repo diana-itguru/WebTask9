@@ -15,4 +15,13 @@ namespace Task9
         public DateTime? OtpExpiry { get; set; }
         public bool IsActive { get; set; } = false;
     }
+    
+    public class Post {
+        [BsonId]
+        [BsonRepresentation(BsonType.ObjectId)]
+        public string? Id { get; set; }
+        public string Title { get; set; } = null!;
+        public string Content { get; set; } = null!;
+        public string? AuthorId { get; set; }
+    }
 }

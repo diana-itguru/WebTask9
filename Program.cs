@@ -10,6 +10,7 @@ var database = mongoClient.GetDatabase("Diana");
 
 // Регистрируем коллекцию пользователей
 builder.Services.AddSingleton(database.GetCollection<User>("Users"));
+builder.Services.AddSingleton(database.GetCollection<Post>("Posts")); 
 
 var app = builder.Build();
 
@@ -49,3 +50,16 @@ app.MapPost("/auth/verify-otp", async (string email, string code, IMongoCollecti
     var token = TokenService.GenerateToken(user); 
     return Results.Ok(new { Token = token });
 });
+
+app.MapGet("/posts", async (IMongoCollection<Post> posts) => 
+    await posts.Find(_ => true).ToListAsync());
+
+app.MapPost("/posts", async (Post post, HttpContext context, IMongoCollection<Post> posts) => {
+    var userId = context.Items["UserId"] as string;
+    if (string.IsNullOrEmpty(userId)) return Results.Json(new { message = "Unauthorized" }, statusCode: 401);
+
+    post.AuthorId = userId;
+    await posts.InsertOneAsync(post);
+    return Results.Ok(post);
+});
+app.Run();
