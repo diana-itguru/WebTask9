@@ -1,41 +1,51 @@
+using MongoDB.Driver;
+using Microsoft.Extensions.DependencyInjection;
+using Task9;
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+// MongoDB
+var mongoClient = new MongoClient("mongodb+srv://Diana:iuca12345@diana.cnmncgs.mongodb.net/?appName=Diana");
+var database = mongoClient.GetDatabase("Diana");
+
+// Регистрируем коллекцию пользователей
+builder.Services.AddSingleton(database.GetCollection<User>("Users"));
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi();
-}
+// Middleware 
+app.UseMiddleware<AuthMiddleware>();
 
-app.UseHttpsRedirection();
+// 1. Отправка OTP
+app.MapPost("/auth/send-otp", async (string email, IMongoCollection<User> users) => {
+    var otp = new Random().Next(100000, 999999).ToString();
+    var expiry = DateTime.UtcNow.AddMinutes(5);
 
-var summaries = new[]
-{
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
+    var user = await users.Find(u => u.Email == email).FirstOrDefaultAsync();
+    if (user == null) {
+        user = new User { Email = email, OtpCode = otp, OtpExpiry = expiry };
+        await users.InsertOneAsync(user);
+    } else {
+        var update = Builders<User>.Update.Set(u => u.OtpCode, otp).Set(u => u.OtpExpiry, expiry);
+        await users.UpdateOneAsync(u => u.Email == email, update);
+    }
 
-app.MapGet("/weatherforecast", () =>
-    {
-        var forecast = Enumerable.Range(1, 5).Select(index =>
-                new WeatherForecast
-                (
-                    DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-                    Random.Shared.Next(-20, 55),
-                    summaries[Random.Shared.Next(summaries.Length)]
-                ))
-            .ToArray();
-        return forecast;
-    })
-    .WithName("GetWeatherForecast");
+    await EmailService.SendOtpAsync(email, otp);
+    return Results.Ok("Код отправлен на почту");
+});
 
-app.Run();
+// 2. Проверка OTP
+app.MapPost("/auth/verify-otp", async (string email, string code, IMongoCollection<User> users) => {
+    var user = await users.Find(u => u.Email == email).FirstOrDefaultAsync();
 
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
-{
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}
+    if (user == null || user.OtpCode != code || user.OtpExpiry < DateTime.UtcNow)
+        return Results.BadRequest("Неверный или просроченный код");
+
+    // Активируем пользователя
+    var update = Builders<User>.Update.Set(u => u.IsActive, true).Set(u => u.OtpCode, null);
+    await users.UpdateOneAsync(u => u.Email == email, update);
+
+    // Генерируем токен (используй свой TokenService)
+    var token = TokenService.GenerateToken(user); 
+    return Results.Ok(new { Token = token });
+});
